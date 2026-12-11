@@ -2,7 +2,7 @@
 
 Observe how a Y86-64 instruction moves through six Python methods. A local Python server records real stage calls, register writes and memory accesses. The browser replays those snapshots and shows the matching Python source.
 
-**Edition:** v1.1 · Blue fixed datapath. Reworked the fixed datapath in Klein blue, added a shared set of icons, and refined navigation and the presentation layout.
+**Edition:** v2.0 · Instruction execution timeline. Replaced the fixed diagram with a column for each dynamic instruction. Added history snapping, stage restoration and a register list driven by observed accesses. Removed the quiz and retained source inspection.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Open the address printed in the terminal. To use a different port, append `--por
 1. Open the four-instruction addition example. Step through Fetch, Decode, Execute, Memory, Write Back and Update PC.
 2. Switch the inspector to decimal. At the add instruction, compare the ALU output with the destination register before and after write-back.
 3. Select the source view to see executed lines. Use the playback bar to step back, pause or replay.
-4. Follow the active signals on the fixed datapath. Switch between programs, instruction examples, classroom cases and source practice from the navigation controls.
+4. Each timeline column represents a dynamic instruction. Scroll horizontally to review a loop iteration, or click a visited stage to restore its recorded state.
 
 | Stage selected in the addition example | ALU result | Destination register |
 | --- | ---: | ---: |

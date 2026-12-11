@@ -14,7 +14,6 @@
     <button data-mode="program"><svg class="icon" aria-hidden="true"><use href="/icons.svg#program"></use></svg>程序运行</button>
     <button data-mode="instruction"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg>指令演示</button>
     <button data-mode="demo"><svg class="icon" aria-hidden="true"><use href="/icons.svg#layers"></use></svg>实验案例</button>
-    <button data-mode="quiz"><svg class="icon" aria-hidden="true"><use href="/icons.svg#code"></use></svg>源码抽查</button>
   </nav>
   <button id="present" class="quiet" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#screen"></use></svg><span>投屏</span></button>
 </header>
@@ -25,11 +24,9 @@
       <label id="familyLabel" hidden>指令类别 <select id="family"></select></label>
       <label id="programLabel">选择程序 <select id="program"></select></label>
       <label id="uploadLabel" class="file"><svg class="icon" aria-hidden="true"><use href="/icons.svg#open"></use></svg>打开 .yo<input type="file" id="upload" accept=".yo,text/plain"></label>
-      <button id="draw" hidden>重新抽题</button>
     </div>
   </section>
   <div role="status" id="notice" hidden></div>
-  <section id="quizPanel" hidden><strong id="question"></strong><button id="reveal">查看参考答案</button><p id="answer" hidden></p></section>
   <div class="workspace">
     <aside class="panel listing">
       <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="/icons.svg#list"></use></svg>程序清单</h2><code>.yo</code></div>
@@ -39,14 +36,14 @@
       <form id="breakForm"><label for="bp">地址断点</label><div><input id="bp" placeholder="0x014" aria-label="十六进制断点地址" maxlength="18"><button>设置</button></div><output id="bpInfo"></output></form>
     </aside>
     <section class="panel center">
-      <div class="panelhead"><div><h2 id="centerTitle">CPU 数据通路</h2><h3 id="stageTitle"></h3></div>
-        <div class="switch"><button id="graphTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg>通路</button><button id="codeTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#code"></use></svg>源码</button></div>
+      <div class="panelhead"><div><h2 id="centerTitle">指令执行时间轴</h2><h3 id="stageTitle"></h3></div>
+        <div class="switch"><button id="graphTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg>时间轴</button><button id="codeTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#code"></use></svg>源码</button></div>
       </div>
-      <div id="steps" role="group" aria-label="指令内阶段"></div>
       <div id="graph">
-        <div class="canvasMeta"><code id="insAddr"></code><span class="legend"><i></i>当前信号 <i></i>未参与</span></div>
-        <div class="graphScroll" tabindex="0" aria-label="数据通路画布"><svg id="diagram" viewBox="0 0 945 425" role="img" aria-label="CPU 固定数据通路"></svg></div>
-        <div id="wideSignals" aria-label="完整信号值"></div>
+        <div class="historyPort" id="historyPort" tabindex="0" aria-label="动态指令历史，横滑或使用左右方向键切换指令">
+          <div class="columnTrack" id="columnTrack"></div>
+          <p id="emptyTimeline" hidden>从下一阶段开始记录执行时间轴</p>
+        </div>
       </div>
       <div id="codeView" hidden><div id="codeHeader"></div><div id="source"></div><p id="lineNote"></p></div>
       <div class="caption"><div class="captionText"><span id="kind"></span><p id="explain"></p></div><div id="signals"></div>
@@ -55,9 +52,12 @@
     </section>
     <aside class="panel inspector">
       <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="/icons.svg#register"></use></svg>机器状态</h2><button id="base" title="切换数值显示进制"></button></div>
-      <div id="status"></div>
+      <div id="status">
+        <div class="statusline"><div><small class="pcLabel">程序计数器 PC</small><div id="pcValue" class="pcValue"></div><span id="pcWas" class="was" hidden></span></div><span id="statTag" class="tag"></span></div>
+        <div id="flags" class="flags"></div>
+      </div>
       <div id="stateTabs" class="stateTabs"><button data-state="reg">寄存器</button><button data-state="memory">内存</button><button data-state="stack">栈</button><button data-state="fields">暂存</button></div>
-      <div id="stateData"></div>
+      <div id="stateData"><div id="registers"><p id="emptyRegs" class="detail">尚无寄存器读写</p></div><div id="otherState" hidden></div></div>
     </aside>
   </div>
   <section class="transport" aria-label="播放控制">

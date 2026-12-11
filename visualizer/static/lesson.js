@@ -1,5 +1,5 @@
 export const stages = ["fetch","decode","execute","memory_stage","write_back","update_pc"];
-export const names = ["取指","译码","执行","访存","写回","更新 PC"];
+export const names = ["Fetch","Decode","Execute","Memory","Write Back","Update PC"];
 export const statusName = ["","AOK","HLT","ADR","INS"];
 export const regs = "rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 RNONE".split(" ");
 const moves = "rrmovq cmovle cmovl cmove cmovne cmovge cmovg".split(" ");

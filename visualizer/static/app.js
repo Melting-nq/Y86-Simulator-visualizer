@@ -1,5 +1,5 @@
 import {stages,names,statusName,regs,mnemonic,lesson,number,note} from "./lesson.js";
-import {draw} from "./diagram.js";
+import {ExecutionTimeline} from "./timeline.js";
 const $=id=>document.getElementById(id);
 function node(tag,text,cls){
   const e=document.createElement(tag);e.textContent=text??"";if(cls)e.className=cls;return e;
@@ -7,9 +7,9 @@ function node(tag,text,cls){
 function pressed(e,on){e.setAttribute("aria-pressed",String(on));}
 const buttons=(selector)=>[...document.querySelectorAll(selector)];
 let programs=[],source={},trace=null,index=-1,mode="program",pane="reg",hex=true,showCode=false;
-let timer=null,serial=0,breakpoint=null,hiddenAnswer=false,quizStage=0,uploaded=null;
-let starts=[],byPC=new Map(),listingRowsByPC=new Map(),mountedRows=[],lastListingPC=null;
-const labels={program:"程序运行",instruction:"指令演示",demo:"实验案例",quiz:"源码抽查"};
+let timer=null,serial=0,breakpoint=null,uploaded=null;
+let starts=[],byPC=new Map(),mountedRows=[],lastListingPC=null;
+const labels={program:"程序运行",instruction:"指令演示",demo:"实验案例"};
 const current=()=>trace?.frames[index];
 const fmt=x=>number(x,hex);
 function msg(text=""){$("notice").textContent=text;$("notice").hidden=!text;}
@@ -32,15 +32,13 @@ function populate(){
     filtered.filter(p=>p.group===name).forEach(p=>{const o=node("option",p.label);o.value=p.id;group.append(o);});
     $("program").append(group);
   }
-  $("familyLabel").hidden=mode!=="instruction";$("programLabel").hidden=mode==="quiz";
-  $("uploadLabel").hidden=mode!=="program";$("draw").hidden=mode!=="quiz";
-  $("quizPanel").hidden=mode!=="quiz";
+  $("familyLabel").hidden=mode!=="instruction";
+  $("uploadLabel").hidden=mode!=="program";
   buttons("[data-mode]").forEach(b=>pressed(b,b.dataset.mode===mode));
 }
 async function setMode(value){
   mode=value;populate();
-  if(value==="quiz"){await quiz();return;}
-  hiddenAnswer=false;showCode=false;
+  showCode=false;
   await load({id:$("program").value});
 }
 function mountListing(){
@@ -58,14 +56,13 @@ function mountListing(){
     list.append(el);
   }
   // Resolve packed .yo rows once. Several instruction addresses may share a listing row.
-  listingRowsByPC=new Map();
   for(const pc of byPC.keys()){
     const address=BigInt(pc);
-    listingRowsByPC.set(pc,mountedRows.filter(r=>r.start<=address&&address<r.end).map(r=>r.el));
+    for(const r of mountedRows)if(r.first===undefined && r.start<=address && address<r.end)r.first=byPC.get(pc);
   }
 }
 async function load(request,uploadName=""){
-  const token=++serial;pause();trace=null;index=-1;msg("正在调用 Python 模拟器…");renderEnabled();
+  const token=++serial;pause();trace=null;index=-1;timeline.reset();msg("正在调用 Python 模拟器…");renderEnabled();
   try{
     const r=await fetch("/api/trace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
     const data=await r.json();if(token!==serial)return;
@@ -78,41 +75,41 @@ async function load(request,uploadName=""){
     $("subtitle").textContent=labels[mode]+"　/　Y86Simulator · "+starts.length+" 条动态指令";
     $("seek").max=trace.frames.length-1;
     index=mode==="program"?0:byPC.get(p?.focus)??0;
-    if(mode==="quiz")index=trace.frames.findIndex((f,i)=>i>=index&&f.stage===stages[quizStage]);
+    timeline.reset(trace.frames,starts);
+    initRegisters();
     mountListing();msg(trace.limited?"已记录前 "+trace.limit+" 条指令，达到演示上限。最后一帧保留真实 STAT。":"");render();
   }catch(e){if(token===serial){trace=null;msg(e.message);$("title").textContent="程序未载入";$("subtitle").textContent="";
-    $("listing").replaceChildren();$("source").replaceChildren();$("status").replaceChildren();$("stateData").replaceChildren();
-    $("steps").replaceChildren();$("signals").replaceChildren();$("stageTitle").textContent="等待载入";$("explain").textContent="请选择教学程序，或检查 .yo 后重新打开。";
-    $("insAddr").textContent="";$("locals").replaceChildren();$("localsPanel").hidden=true;$("kind").textContent="";$("position").textContent="";$("frameNumber").textContent="";draw($("diagram"),null);renderEnabled();}}
+    for(const id of ["listing","source","signals","locals","otherState","pcValue","pcWas","statTag","flags","addresses","bpInfo","codeHeader","lineNote","presentContext"])$(id).replaceChildren();
+    initRegisters();$("emptyTimeline").hidden=false;$("localsPanel").hidden=true;
+    $("stageTitle").textContent="等待载入";$("explain").textContent="请选择教学程序，或检查 .yo 后重新打开。";
+    $("kind").textContent="";$("position").textContent="";$("frameNumber").textContent="";renderEnabled();}}
+
 }
 function renderEnabled(){
   const end=!trace||index===trace.frames.length-1;
   for(const id of ["next","nextI","run","play"])$(id).disabled=end;
-  for(const id of ["prev","prevI","reset"])$(id).disabled=!trace||index<0;
+  for(const id of ["prev","prevI"])$(id).disabled=!trace||index<0;
+  $("reset").disabled=!trace||(index<0 && timeline.frontier<0);
   $("seek").disabled=!trace;
 }
 function inView(container,el){
   const r=el.getBoundingClientRect(),box=container.getBoundingClientRect();
   if(r.top<box.top||r.bottom>box.bottom)container.scrollTop+=r.top-box.top-container.clientHeight*.32;
 }
-function displayListing(pc){
-  let activeEl;
-  const visits=starts.filter(i=>i<=index).map(i=>trace.frames[i].pc);
+let lastListingIndex=null;
+function displayListing(pc,force=false){
+  const order=current()?.instruction??0;
+  if(!force && lastListingIndex===order && lastListingPC===pc)return;
   const at=BigInt(pc);
-  const visitedRows=new Set();
-  for(const address of new Set(visits)){
-    const matches=listingRowsByPC.get(address);
-    if(matches)for(const row of matches)visitedRows.add(row);
+  for(const row of mountedRows){
+    const active=row.start<=at && at<row.end;
+    const seen=row.first!==undefined && row.first<=index;
+    row.el.classList.toggle("active",active);row.addr.classList.toggle("seen",seen);
+    row.addr.title=seen?"已取指":"未取指";row.el.setAttribute("aria-current",active?"location":"false");
+    if(active && lastListingPC!==pc)inView($("listing"),row.el);
   }
-  for(const {start,end,el,addr} of mountedRows){
-    const active=start<=at&&at<end;
-    const seen=visitedRows.has(el);
-    el.classList.toggle("active",active);addr.classList.toggle("seen",seen);
-    addr.textContent=number(start,true);addr.title=seen?"已取指":"未取指";el.setAttribute("aria-current",active?"location":"false");if(active)activeEl=el;
-  }
-  if($("history").open)$("addresses").textContent=visits.map(a=>number(a,true)).join(" → ")||"尚未取指";
-  if(activeEl&&pc!==lastListingPC)inView($("listing"),activeEl);
-  lastListingPC=pc;
+  if($("history").open)$("addresses").textContent=starts.slice(0,order).map(i=>number(trace.frames[i].pc,true)).join(" → ")||"尚未取指";
+  lastListingIndex=order;lastListingPC=pc;
 }
 function stateLine(container,key,value,changed=false,access=""){
   const row=node("div","","valrow"+(changed?" changed":""));
@@ -128,31 +125,70 @@ function stackWord(mem,address){
   }
   return BigInt.asIntN(64,word);
 }
-$("history").ontoggle=()=>{if(trace&&$("history").open)displayListing(current()?.pc??trace.initial.PC);};
-function renderState(s,prev,f){
-  const box=$("status");box.replaceChildren();
-  const row=node("div","","statusline");
-  const pc=node("div");
-  pc.append(node("small","程序计数器 PC","pcLabel"),node("div",fmt(s.PC),"pcValue"+(prev.PC!==s.PC?" changed":"")));
-  if(prev.PC!==s.PC)pc.append(node("span","由 "+fmt(prev.PC)+" 更新","was"));
-  row.append(pc,node("span",statusName[s.STAT],"tag"+(s.STAT>2?" fault":s.STAT===2?" halt":"")));
-  const flags=node("div","","flags");
-  for(const [k,v] of Object.entries(s.CC)){
-    const chip=node("span","","chip"+(prev.CC[k]!==v?" changed":""));
-    chip.append(node("span",k),node("b",prev.CC[k]!==v?prev.CC[k]+"→"+v:v));flags.append(chip);
+$("history").ontoggle=()=>{if(trace&&$("history").open)displayListing(current()?.pc??trace.initial.PC,true);};
+const timeline=new ExecutionTimeline($("historyPort"),$("columnTrack"),i=>move(i),pause);
+const regRows=new Map();
+function setText(el,value){
+  if(el.textContent!==value)el.textContent=value;
+}
+function initRegisters(){
+  for(const {row} of regRows.values())row.remove();
+  regRows.clear();
+  $("emptyRegs").hidden=false;
+  // At most 15 stable rows. Prefix membership is determined by the first observed access.
+  for(const [i,f] of (trace?.frames||[]).entries()){
+    const seen=f.writes.map(w=>w.reg);
+    if(f.stage==="decode")for(const k of ["srcA","srcB"]){
+      const id=f.locals[k];if(id!=="15")seen.push(regs[id]);
+    }
+    for(const name of seen){
+      if(!name || regRows.has(name))continue;
+      const row=node("div","","valrow registerRow"),label=node("span","%"+name);
+      const mark=node("small","","accessMark"),value=node("span","","value");
+      label.append(mark);row.append(label,value);row.hidden=true;row.dataset.reg=name;
+      regRows.set(name,{row,mark,value,first:i});
+    }
   }
-  box.append(row,flags);
-  const data=$("stateData");data.replaceChildren();$("base").textContent=hex?"HEX":"DEC";
+}
+function renderRegisters(s,prev,f){
+  let count=0;
+  const reads=f?.stage==="decode"?[regs[f.locals.srcA],regs[f.locals.srcB]]:[];
+  const writes=new Set((f?.writes||[]).map(w=>w.reg));
+  for(const [name,r] of regRows){
+    const visible=index>=r.first;
+    if(!visible){r.row.hidden=true;continue;}
+    count++;
+    if(!r.row.isConnected)$("registers").append(r.row);
+    r.row.hidden=false;
+    setText(r.mark,writes.has(name)?"写":reads.includes(name)?"读":"");
+    setText(r.value,fmt(s.REG[name]));
+    r.row.classList.toggle("changed",prev.REG[name]!==s.REG[name]);
+  }
+  $("emptyRegs").hidden=count>0;
+}
+function renderState(s,prev,f){
+  const changed=prev.PC!==s.PC;
+  setText($("pcValue"),fmt(s.PC));$("pcValue").classList.toggle("changed",changed);
+  $("pcWas").hidden=!changed;if(changed)setText($("pcWas"),"由 "+fmt(prev.PC)+" 更新");
+  setText($("statTag"),statusName[s.STAT]);
+  $("statTag").className="tag"+(s.STAT>2?" fault":s.STAT===2?" halt":"");
+  for(const [k,v] of Object.entries(s.CC)){
+    let chip=$("flags").querySelector("[data-flag="+k+"]");
+    if(!chip){
+      chip=node("span","","chip");chip.dataset.flag=k;
+      chip.append(node("span",k),node("b",""));$("flags").append(chip);
+    }
+    chip.classList.toggle("changed",prev.CC[k]!==v);
+    setText(chip.lastChild,prev.CC[k]!==v?prev.CC[k]+"→"+v:String(v));
+  }
+  const data=$("otherState");data.hidden=pane==="reg";$("registers").hidden=pane!=="reg";
+  $("base").textContent=hex?"HEX":"DEC";
   buttons("[data-state]").forEach(b=>pressed(b,b.dataset.state===pane));
   const mem=trace.memory[s.mem],old=trace.memory[prev.mem];
-  if(pane==="reg"||pane==="fields"){
-    const key=pane==="reg"?"REG":"fields";
-    const reads = f?.stage==="decode" ? [regs[f.locals.srcA],regs[f.locals.srcB]] : [];
-    const writes = new Set((f?.writes||[]).map(w=>w.reg));
-    for(const [k,v] of Object.entries(s[key])){
-      const access=pane==="reg" ? (writes.has(k)?"写":reads.includes(k)?"读":"") : "";
-      stateLine(data,(pane==="reg"?"%":"")+k,fmt(v),prev[key][k]!==v,access);
-    }
+  if(pane==="reg"){renderRegisters(s,prev,f);return;}
+  data.replaceChildren();
+  if(pane==="fields"){
+    for(const [k,v] of Object.entries(s.fields))stateLine(data,k,fmt(v),prev.fields[k]!==v);
   }else if(pane==="memory"){
     data.append(node("div","对齐八字节字 · 含程序区","detail"));
     if(f?.stage==="memory_stage") for(const a of f.access)data.append(node("div",(a.ok?"":"越界 · ")+(a.kind==="write"?"写 ":"读 ")+fmt(a.address)+" · "+fmt(a.value),"detail"));
@@ -203,45 +239,26 @@ function renderSource(f){
 function render(){
   if(!trace)return;
   const f=current(),s=f?.state||trace.initial,prev=trace.frames[index-1]?.state||trace.initial;
-  const pc=f?.pc??trace.initial.PC,ins=f?.instruction||1,start=starts[ins-1];
-  const count=(starts[ins]??trace.frames.length)-start;
-  const teaching=f?lesson(f,hex):null,mask=mode==="quiz"&&hiddenAnswer;
+  const pc=f?.pc??trace.initial.PC,ins=f?.instruction||1;
+  const teaching=f?lesson(f,hex):null;
   const stage=f?stages.indexOf(f.stage):-1;
   $("presentContext").textContent=$("title").textContent+"　·　"+(f?"指令 "+ins+" / "+starts.length+"　@ "+number(f.pc,true):"初始状态");
-  renderEnabled();if(mask){for(const id of ["next","prev","nextI","prevI","seek","reset","play","run"])$(id).disabled=true;}displayListing(pc);renderState(s,prev,f);
-  const stageButtons=$("steps");
-  const focusedStep=[...stageButtons.children].indexOf(document.activeElement);
-  stageButtons.replaceChildren(...names.map((name,i)=>{
-    const skipped=i>=count, active=i===stage, done=i<stage;
-    const frame=trace.frames[start+i];
-    const idle=!mask&&!skipped&&(done||active)&&lesson(frame,hex).idle;
-    const state=skipped?"未调用":active?"当前":done?"已过":"待执行";
-    const b=node("button","",skipped?"skipped":active?"active":done?"done":"pending");
-    const mark=node("span",skipped?"—":active?"●":done?"✓":String(i+1),"stepMark");
-    mark.setAttribute("aria-hidden","true");
-    const label=node("span",name,"stepLabel");
-    label.append(node("small",idle?(active?"当前·空操作":"已过·空操作"):state));
-    b.append(mark,label);b.disabled=skipped||mask;pressed(b,active);
-    if(active)b.setAttribute("aria-current","step");
-    b.title=name+" · "+state+(idle?" · 已调用，无有效数据操作":"");
-    b.onclick=()=>move(start+i);return b;
-  }));
-  if(focusedStep>=0)stageButtons.children[focusedStep].focus({preventScroll:true});
-  $("graph").hidden=showCode&&!mask;$("codeView").hidden=!showCode||mask;
-  $("centerTitle").textContent=showCode&&!mask?"Python 执行路径":"CPU 数据通路";
+  renderEnabled();displayListing(pc);renderState(s,prev,f);
+  $("graph").hidden=showCode;$("codeView").hidden=!showCode;
+  $("centerTitle").textContent=showCode?"Python 执行路径":"指令执行时间轴";
   pressed($("codeTab"),showCode);pressed($("graphTab"),!showCode);
-  draw($("diagram"),mask?null:f,hex);
-  $("insAddr").textContent="指令地址　"+number(pc,true);
-  if(showCode&&!mask)renderSource(f);
+  timeline.show(index,hex);
+  $("emptyTimeline").hidden=timeline.frontier>=0;
+  if(showCode)renderSource(f);
   $("stageTitle").replaceChildren(...(f?[node("b",mnemonic(f)),node("small","　/　"+names[stage])]:["装载完成"]));
-  $("kind").textContent=mask?"待作答":teaching?.kind||"初始快照";
-  $("explain").textContent=mask?"请先说明本阶段的输入、所选分支，以及输出交给谁。":teaching?.text||"PC 指向程序起点。点击「下一阶段」查看第一次取指。";
+  $("kind").textContent=teaching?.kind||"初始快照";
+  $("explain").textContent=teaching?.text||"PC 指向程序起点。点击「下一阶段」查看第一次取指。";
   const sig=$("signals");sig.replaceChildren();
   const locals=$("locals");locals.replaceChildren();
   function chip(key,value){
     const item=node("span","","chip");item.append(node("span",key),node("b",value));return item;
   }
-  if(f&&!mask){
+  if(f){
     const facts=new Map(teaching.facts);
     for(const [k,v] of facts)sig.append(chip(k,v));
     for(const [k,v] of Object.entries(f.locals)){
@@ -251,10 +268,12 @@ function render(){
   $("localsPanel").hidden=!locals.childElementCount;
   $("position").textContent="指令 "+(index<0?0:ins)+" / "+starts.length;
   $("seek").value=index;$("frameNumber").textContent=(index+1)+" / "+trace.frames.length;
-  $("reveal").hidden=!mask;$("answer").hidden=mode!=="quiz"||mask;
-  if(mode==="quiz"&&f){$("question").textContent="抽查 · "+mnemonic(f)+" 的 "+f.stage+"() 如何工作？";$("answer").textContent=teaching.text;}
 }
-function go(to){index=Math.max(-1,Math.min(trace.frames.length-1,to));render();}
+// Backtracking preserves the replay frontier; reset starts a fresh classroom history.
+function go(to){
+  index=Math.max(-1,Math.min(trace.frames.length-1,to));
+  render();
+}
 function move(to){if(!trace)return;pause();go(to);}
 function nextBreakpoint(end){
   if(breakpoint===null)return end;
@@ -271,12 +290,6 @@ function auto(){
   },Number($("speed").value));
   playbackLabel(true);
 }
-async function quiz(){
-  quizStage=Math.floor(Math.random()*6);
-  const ids=[["op-halt","op-irmovq"],["op-pushq","op-subq"],["overflow","op-je"],["op-ret","op-rmmovq"],["pop-rsp","op-mrmovq"],["op-ret","op-jmp"]];
-  const pool=ids[quizStage];hiddenAnswer=true;showCode=true;
-  await load({id:pool[Math.floor(Math.random()*pool.length)]});
-}
 buttons("[data-mode]").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 buttons("[data-state]").forEach(b=>b.onclick=()=>{pane=b.dataset.state;render();});
 $("program").onchange=()=>$("program").value==="uploaded"&&uploaded ? load({yo:uploaded.yo},uploaded.name) : load({id:$("program").value});
@@ -289,17 +302,15 @@ $("upload").onchange=async e=>{
   const o=node("option",file.name);o.value="uploaded";$("program").append(o);$("program").value=o.value;
   uploaded={yo,name:file.name};await load({yo},file.name);
 };
-$("draw").onclick=quiz;$("reveal").onclick=()=>{hiddenAnswer=false;render();};
 $("next").onclick=()=>move(index+1);$("prev").onclick=()=>move(index-1);
-$("nextI").onclick=()=>move(starts.find(i=>i>index)??trace.frames.length-1);
-$("prevI").onclick=()=>{const n=current()?.instruction??1;move(n>1?starts[n-2]:-1);};
-$("reset").onclick=()=>move(-1);$("play").onclick=auto;
+$("nextI").onclick=()=>{
+  const order=current()?.instruction??0;
+  move(order<starts.length?timeline.remembered(order):trace.frames.length-1);
+};
+$("prevI").onclick=()=>{const n=current()?.instruction??1;move(n>1?timeline.remembered(n-2):-1);};
+$("reset").onclick=()=>{timeline.reset(trace.frames,starts);move(-1);};$("play").onclick=auto;
 $("run").onclick=()=>move(nextBreakpoint(trace.frames.length-1));
-function syncSpeed(){
-  document.documentElement.style.setProperty("--flow-time",$("speed").value+"ms");
-}
-$("speed").onchange=()=>{syncSpeed();if(timer){pause();auto();}};
-syncSpeed();
+$("speed").onchange=()=>{if(timer){pause();auto();}};
 $("seek").oninput=e=>move(Number(e.target.value));
 $("base").onclick=()=>{hex=!hex;render();};
 $("graphTab").onclick=()=>{showCode=false;render();};$("codeTab").onclick=()=>{showCode=true;render();};
@@ -317,7 +328,7 @@ async function presentation(){
 $("present").onclick=presentation;
 document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement){document.body.classList.remove("present");pressed($("present"),false);$("present").querySelector("span").textContent="投屏";}});
 document.addEventListener("keydown",e=>{
-  if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches("input,select,textarea,button")||!trace||(mode==="quiz"&&hiddenAnswer))return;
+  if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches("input,select,textarea,button")||!trace)return;
   if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();move(index+(e.key==="ArrowRight"?1:-1));}
   if(e.code==="Space"){e.preventDefault();auto();}
 });
