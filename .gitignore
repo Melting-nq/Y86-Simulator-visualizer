@@ -1,0 +1,21 @@
+# Default deny. Add a path only after confirming provenance and reviewing its contents.
+*
+!/.gitignore
+!/README.md
+!/CHANGELOG.md
+!/requirements.txt
+!/visualizer/
+!/visualizer/static/
+!/visualizer/examples/
+!/visualizer/collector.py
+!/visualizer/examples.py
+!/visualizer/examples/simple.yo
+!/visualizer/static/app.js
+!/visualizer/static/diagram.js
+!/visualizer/static/icons.svg
+!/visualizer/static/index.html
+!/visualizer/static/lesson.js
+!/visualizer/static/style.css
+!/visualizer/static/timeline.js
+!/visualizer/server.py
+!/LICENSE

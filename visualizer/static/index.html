@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Y86-64 · 数据通路实验室</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#007568"/><path d="M7 12h7l5 6h10M7 24h7l5-6M23 13l6 5-6 5" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg><div><strong>Y86-64</strong><span>数据通路实验室</span></div></div>
+<span id="presentContext"></span><nav aria-label="教学模式"><button data-mode="program">程序运行</button><button data-mode="instruction">指令演示</button><button data-mode="demo">实验案例</button><button data-mode="quiz">源码抽查</button></nav>
+<button id="present" aria-pressed="false">⛶　投屏</button></header>
+<main><section class="selection"><div><h1 id="title">四指令加法</h1><p id="subtitle">Y86Simulator · 顺序执行</p></div>
+<div class="picker"><label id="familyLabel" hidden>指令类别 <select id="family"></select></label><label id="programLabel">选择程序 <select id="program"></select></label>
+<label id="uploadLabel" class="file">打开 .yo<input type="file" id="upload" accept=".yo,text/plain"></label><button id="draw" hidden>重新抽题</button></div></section>
+<div role="status" id="notice" hidden></div>
+<section class="transport" aria-label="播放控制"><div class="buttons"><button id="reset" title="回到装载后的初始状态">重置</button><button id="prevI">上一条</button><button id="prev">上一阶段</button><button class="primary" id="next">下一阶段 →</button><button id="nextI">下一条</button></div><div class="buttons"><button id="play">▶ 播放</button><select aria-label="播放速度" id="speed"><option value="1400">0.5×</option><option selected value="700">1×</option><option value="350">2×</option><option value="175">4×</option></select><button id="run">运行到底</button></div></section>
+<div id="quizPanel" hidden><strong id="question"></strong><button id="reveal">查看参考答案</button><p id="answer" hidden></p></div>
+<div class="workspace">
+<aside class="panel listing"><div class="panelhead"><h2>程序清单</h2><code>.yo</code></div><div class="listintro">地址 / 汇编与机器码</div><div id="listing" tabindex="0" aria-label="程序清单"></div>
+<details id="history"><summary>执行地址轨迹</summary><div id="addresses"></div></details>
+<form id="breakForm"><label for="bp">地址断点</label><div><input id="bp" placeholder="0x014" aria-label="十六进制断点地址" maxlength="18"><button>设置</button></div><output id="bpInfo"></output></form></aside>
+<section class="panel center"><div class="panelhead"><div class="headtitle"><span class="lamp"></span><h2 id="centerTitle">CPU 数据通路</h2></div><div class="switch"><button id="graphTab">通路</button><button id="codeTab">源码</button></div></div>
+<div id="steps" aria-label="指令内阶段"></div>
+<div id="graph"><svg id="diagram" viewBox="0 0 752 458" role="img" aria-label="固定 CPU 数据通路，箭头连接 PC、指令内存、寄存器文件、ALU、条件码、数据内存和反馈选择器"></svg></div>
+<div id="codeView" hidden><div id="codeHeader"></div><div id="source"></div><p id="lineNote"></p></div>
+<div class="caption"><div class="caphead"><h3 id="stageTitle"></h3><span id="kind"></span></div><p id="explain"></p><div id="signals"></div></div>
+<div class="timeline"><span id="position"></span><input type="range" aria-label="历史快照位置" id="seek" min="-1" max="-1" value="-1"><code id="frameNumber"></code></div>
+</section>
+<aside class="panel inspector"><div class="panelhead"><h2>机器状态</h2><button id="base" title="切换数值显示进制">HEX ⇄ DEC</button></div>
+<div id="status"></div><div id="stateTabs" class="stateTabs"><button data-state="reg">寄存器</button><button data-state="memory">内存</button><button data-state="stack">栈</button><button data-state="fields">暂存</button></div><div id="stateData"></div></aside>
+</div></main></body></html>
