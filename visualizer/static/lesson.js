@@ -30,7 +30,7 @@ export function lesson(f,hex) {
   const local=k=>signal(k,math(l[k]));
   const facts=[];
   const record=(left,right)=>facts.push(...left,...right);
-  let kind="",text="";
+  let kind="",text="",idle=false;
   switch(f.stage) {
     case "fetch": {
       const outputs=[];
@@ -54,6 +54,7 @@ export function lesson(f,hex) {
         }
       }
       if(inputs.length) record(inputs,outputs);
+      idle=!inputs.length;
       kind=inputs.length?"读取":"已调用 · 无有效源";
       text=["A","B"].map(x=>"src"+x+" 选中 "+reg(l["src"+x])+"，读得 val"+x+" = "+fmt(v["val"+x])+"。").join(" ");
       if (!inputs.length) text+=" 两个端口都读 REG[15] 的零。";
@@ -66,9 +67,10 @@ export function lesson(f,hex) {
         record([local("aluA"),local("aluB")],result);
       }
       if(has(258)){
-        record([signal("signed_result",math(l.signed_result))],[signal("ZF SF OF",Object.values(s.CC).join(" "))]);
+        record([signal("result",math(l.result)),signal("signed_result",math(l.signed_result))],[signal("ZF SF OF",Object.values(s.CC).join(" "))]);
       }
       if(f.condition) record([signal("ZF SF OF",["ZF","SF","OF"].map(k=>s.CC[k]).join(" "))],[field("Cnd")]);
+      idle=!used && !f.condition && s.STAT!==4;
       kind=s.STAT===4?"非法子功能":f.condition?(used?"计算 / 判断":"条件判断"):used?"计算":"已调用 · 无有效结果";
       if(has(254)) text="aluB "+({0:"+",1:"−",2:"&",3:"⊕"}[v.ifun])+" aluA 得到 "+math(l.result)+"，截为 64 位得到 valE = "+fmt(v.valE)+"。按截断后的符号和零值更新 SF、ZF。OF = "+s.CC.OF+"。";
       else if(s.STAT===4) text="OPq 子功能未命中四种操作，execute 设置 INS 并返回。run() 接下来仍调用访存和写回。";
@@ -85,7 +87,7 @@ export function lesson(f,hex) {
     }
     case "memory_stage": {
       const a=f.access[0];
-      if(!a){kind="已调用 · 无数据访问";text="先把 valM 清零。当前指令跳过所有读写分支，本阶段没有访问数据内存。";break;}
+      if(!a){idle=true;kind="已调用 · 无数据访问";text="先把 valM 清零。当前指令跳过所有读写分支，本阶段没有访问数据内存。";break;}
       const read=a.kind==="read", addrKey=has(307)?"valA":"valE", dataKey=has(299)?"valP":"valA";
       const inputs=[field(addrKey)], outputs=[];
       if(!read) inputs.push(field(dataKey));
@@ -102,6 +104,7 @@ export function lesson(f,hex) {
         input.push(field(w.from));output.push(signal(w.from==="valE"?"dstE":"dstM","%"+w.reg));
       }
       if(input.length) record(input,output);
+      idle=!input.length;
       kind=input.length?"写入寄存器":"已调用 · 无写入";
       text=f.writes.map((w,i)=>(i+1)+". "+w.from+" → %"+w.reg+"，"+fmt(w.before)+" → "+fmt(w.after)+"。").join(" ");
       if(!text) text="dstE 与 dstM 均为 RNONE，两次写回检查均跳过。"+(v.icode==="2"?" 条件传送在此处检查 Cnd。":"");
@@ -115,7 +118,7 @@ export function lesson(f,hex) {
       kind="选择后继";text=({7:v.Cnd?"跳转条件成立":"跳转条件不成立，顺序前进",8:"调用，选择目标地址",9:"返回，选择从旧栈顶读出的地址"}[v.icode]||"顺序执行")+"。选择 "+k+"，PC 从 "+fmt(f.pc)+" → "+fmt(s.PC)+"（"+(d===0n?"原址":d<0n?"向低地址":"向高地址")+"）。";
     }
   }
-  return {kind,text,facts};
+  return {kind,text,facts,idle};
 }
 
 // Block annotations describe the source; line highlighting comes independently from Python.

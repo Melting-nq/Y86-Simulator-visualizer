@@ -23,24 +23,24 @@ const blocks={
 // Every route ends at a hardware port. The three numbers place its live signal labels.
 const paths={
   fetch:["pc","im","M145 61H245",197,56,95],
-  parse:["im","fields","M404 61H515",461,55,105],
+  parse:["im","fields","M404 61H515",461,36,105],
   src:["fields","reg","M688 54H825V109",786,49,177],
-  values:["reg","operands","M826 176V215",758,189,200],
+  values:["reg","operands","M826 176V215",762,194,172],
   immediate:["fields","mux","M600 98V154",553,122,150],
-  operand:["operands","mux","M752 241H704V185H681",714,213,134],
-  calc:["mux","alu","M518 186H426",471,179,94],
-  flags:["alu","cc","M285 185H197",239,177,91],
+  operand:["operands","mux","M752 241H704V185H681",655,236,132],
+  calc:["mux","alu","M518 186H413",471,151,94],
+  flags:["alu","cc","M271 185H197",232,151,68],
   check:["fields","cc","M550 98V131H119V154",350,126,170],
   cond:["cc","next","M115 215V324",150,270,173],
   gate:["cc","wb","M159 215V301H772V324",440,295,173],
-  target:["fields","next","M532 98V118H23V346H41",281,111,200],
+  target:["fields","next","M532 98V118H23V346H51",281,111,200],
   feedback:["next","pc","M74 327V263H8V62H32",54,253,90],
   addr:["alu","mem","M350 215V276H543V324",448,269,177],
   saved:["fields","mem","M659 98V133H705V289H597V324",653,282,155],
   data:["operands","mem","M795 272V310H649V324",719,305,150],
   wbE:["alu","wb","M395 215V254H730V279H847V324",545,247,212],
-  wbM:["mem","wb","M678 359H748",713,351,88],
-  return:["mem","next","M518 362H197",353,355,205],
+  wbM:["mem","wb","M678 359H748",714,348,62],
+  return:["mem","next","M518 362H191",353,355,205],
   store:["wb","reg","M898 358H932V143H901",875,295,122]
 };
 function routeValues(f,hex){
@@ -94,15 +94,13 @@ export function draw(svg,f,hex=true){
   }
   svg.append(defs);
   const sorted=Object.entries(paths).sort(([a],[b])=>Boolean(active[a])-Boolean(active[b]));
-  let sequence=0;
+  const wide=new Map();
   for(const [key,[from,to,d]] of sorted){
     const lit=Boolean(active[key]);
     svg.append(el("path",{d,class:"wire"+(lit?" hot":""),"marker-end":"url(#"+(lit?"on":"off")+")"}));
     if(lit){
       hot.add(from);hot.add(to);
-      const pulse=el("path",{d,class:"signal-arrival",pathLength:1});
-      pulse.style.animationDelay=(sequence++ * 65)+"ms";
-      svg.append(pulse,el("path",{d,class:"flow"}));
+      svg.append(el("path",{d,class:"flow"}));
     }
   }
   if(f?.condition)hot.add("cc");
@@ -114,18 +112,45 @@ export function draw(svg,f,hex=true){
     const a=f.access[0];info.mem=a.ok?(a.kind==="read"?"valM=":"写入 ")+number(a.value,hex):"ADR";
   }
   for(const [key,[x,y,w,h,title,sub,extra]] of Object.entries(blocks)){
-    const g=el("g");g.append(el("title",{},[title,info[key]||sub,extra].filter(Boolean).join(" · ")));
-    const shape=key==="alu"?el("path",{d:`M${x} ${y}h${w}l-13 ${h/2} 13 ${h/2}H${x}l-14 -${h/2}Z`}):
-      el("rect",{x,y,width:w,height:h,rx:key==="pc"?18:8});
+    const g=el("g",{"data-node":key,class:hot.has(key)?"hotNode":""});
+    g.append(el("title",{},[title,info[key]||sub,extra].filter(Boolean).join(" · ")));
+    let shape;
+    if(key==="alu"){
+      shape=el("path",{d:`M${x} ${y}h${w}l-13 ${h/2} 13 ${h/2}H${x}l-14 -${h/2}Z`});
+    }else if(key==="next"){
+      shape=el("path",{d:`M${x+14} ${y}h${w-28}l14 ${h}H${x}Z`});
+    }else if(key==="mux"){
+      // A trapezoid narrows toward the output. Keep port centres fixed.
+      shape=el("path",{d:`M${x} ${y+10}L${x+w} ${y}v${h}L${x} ${y+h-10}Z`});
+    }else{
+      shape=el("rect",{x,y,width:w,height:h,rx:key==="pc"?23:14});
+    }
     shape.setAttribute("class","block"+(hot.has(key)?" hot":""));
-    g.append(shape,label(x+w/2,y+24,title,"svgname",w-10),label(x+w/2,y+44,info[key]||sub,"svghint",w-10));
+    let hint=info[key]||sub;
+    if(info[key] && hint.length*8.1>w-14){
+      wide.set(hint,hint);hint=hint.split(/[= ]/)[0];
+    }
+    g.append(shape,label(x+w/2,y+24,title,"svgname",w-10),label(x+w/2,y+44,hint,info[key]?"svghint liveValue":"svghint",w-10));
     if(extra&&!info[key])g.append(label(x+w/2,y+61,extra,"svghint",w-10));
     svg.append(g);
   }
   for(const [key,items] of Object.entries(active)){
     const [,,,x,y,max]=paths[key];
     items.forEach((v,i)=>{
-      const t=label(x,y+i*16,v,"wirelabel",max);t.append(el("title",{},v));svg.append(t);
+      const tooLong=v.length*9.3>max && v.includes("=");
+      const [name,value]=v.split("=");
+      if(key==="wbM" && tooLong && items.length===1 && value.length*9.3<=max && name.length*9.3<=max){
+        for(const [offset,line] of [[-16,name],[0,value]]){
+          const t=label(x,y+offset,line,"wirelabel",max);t.dataset.route=key;svg.append(t);
+        }
+        return;
+      }
+      if(tooLong)wide.set(v,v);
+      const t=label(x,y+i*16,tooLong?v.split("=")[0]:v,"wirelabel",max);t.dataset.route=key;t.append(el("title",{},v));svg.append(t);
     });
   }
+  const rail=document.getElementById("wideSignals");
+  rail.replaceChildren(...[...wide.values()].map(value=>{
+    const item=document.createElement("code");item.textContent=value;return item;
+  }));
 }
