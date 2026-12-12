@@ -1,3 +1,4 @@
+import {findLoops} from "./loops.js";
 import {lesson, mnemonic, names, number, regs, statusName} from "./lesson.js";
 
 function element(tag, cls, text) {
@@ -94,6 +95,7 @@ export class ExecutionTimeline {
     this.current = -1;
     this.frontier = -1;
     this.manual = false;
+    this.smart = true;
     this.observer = new IntersectionObserver(entries=>{
       for (const entry of entries) {
         const col = this.columns[Number(entry.target.dataset.order)];
@@ -113,8 +115,9 @@ export class ExecutionTimeline {
     port.addEventListener("keydown",e=>{
       if (e.target!==port || !["ArrowLeft","ArrowRight"].includes(e.key)) return;
       e.preventDefault(); e.stopPropagation(); onPause();
-      const col=this.columns[this.order(this.current)+(e.key==="ArrowRight"?1:-1)];
-      if (col) onSelect(this.remembered(col.order));
+      const position=this.visiblePosition.get(this.order(this.current)) ?? -1;
+      const col=this.visible[position+(e.key==="ArrowRight"?1:-1)];
+      if (col) onSelect(this.entryFrame(col));
     });
     port.addEventListener("scroll",()=>{
       clearTimeout(this.settleTimer);
@@ -132,28 +135,34 @@ export class ExecutionTimeline {
     this.observer.disconnect(); clearTimeout(this.settleTimer);
     this.manual=false; this.current=-1; this.frontier=-1;
     this.frames=frames; this.starts=starts; this.columns=[]; this.lastViewed=new Map();
+    this.loops = findLoops(frames, starts);
+    this.openLoops = new Set();
+    this.summaryNodes = new Map();
+    this.visible = []; this.visiblePosition = new Map();
+    this.foldFrontier = -1;
     this.track.replaceChildren(); this.port.scrollLeft=0;
   }
   order(i) { return i<0 ? -1 : this.frames[i].instruction-1; }
   remembered(order) { return this.lastViewed.get(order) ?? this.starts[order]; }
   stride() {
-    return this.columns[0].shell.offsetWidth+parseFloat(getComputedStyle(this.track).columnGap);
+    return this.visible[0].shell.offsetWidth+parseFloat(getComputedStyle(this.track).columnGap);
   }
   center(order,smooth) {
-    if (order<0 || !this.port.clientWidth || !this.columns.length) return;
+    if (!this.visiblePosition.has(order) || !this.port.clientWidth || !this.visible.length) return;
     this.manual=false; clearTimeout(this.settleTimer);
-    const left=order*this.stride();
+    const left=this.visiblePosition.get(order)*this.stride();
     if (Math.abs(this.port.scrollLeft-left)>1) {
       this.port.scrollTo({left,behavior:smooth&&!matchMedia("(prefers-reduced-motion: reduce)").matches?"smooth":"instant"});
     }
   }
   settle() {
-    if (!this.manual || !this.columns.length) return;
+    if (!this.manual || !this.visible.length) return;
     clearTimeout(this.settleTimer);
-    const order=Math.max(0,Math.min(this.columns.length-1,Math.round(this.port.scrollLeft/this.stride())));
+    const position=Math.max(0,Math.min(this.visible.length-1,Math.round(this.port.scrollLeft/this.stride())));
+    const col=this.visible[position];
     this.manual=false;
-    if (order!==this.order(this.current)) this.onSelect(this.remembered(order));
-    this.center(order,true);
+    if (position!==this.visiblePosition.get(this.order(this.current))) this.onSelect(this.entryFrame(col));
+    this.center(col.order,true);
   }
   appendColumn(order) {
     const start=this.starts[order];
@@ -165,6 +174,73 @@ export class ExecutionTimeline {
     this.track.append(shell);
     this.observer.observe(shell);
     return col;
+  }
+  activeLoops() {
+    return this.smart ? this.loops.filter(loop=>!this.openLoops.has(loop.id)) : [];
+  }
+  skippedFrame(next) {
+    return this.activeLoops().find(loop=>next>=loop.startFrame && next<loop.endFrame)?.endFrame ?? next;
+  }
+  entryFrame(col) {
+    return col.loop?.endFrame ?? this.remembered(col.order);
+  }
+  setSmart(smart) {
+    this.smart=smart;
+    this.openLoops.clear();
+    this.foldFrontier=-1;
+    this.show(this.current,this.hex,true);
+  }
+  summaryNode(loop) {
+    let item=this.summaryNodes.get(loop.id);
+    if(item)return item;
+    const shell=element("article","instructionColumn loopSummary");
+    const head=element("header","columnHeading","循环摘要");
+    const button=element("button","loopCard");
+    button.type="button";
+    const heading=element("strong","",loop.rounds.length+" 轮循环");
+    const count=element("span","", "已折叠 "+(loop.rounds.length-1)+" 轮 · 第 1 轮保留");
+    const pc=element("code","",number(loop.pc,true)+" → "+number(loop.exitPC,true));
+    const progress=element("span","","执行进度 "+(loop.last+1)+" / "+this.starts.length+" 条");
+    button.append(heading,count,pc,progress,element("span","loopAction","展开全部轮次 →"));
+    button.addEventListener("click",()=>{
+      for(const nested of this.loops) {
+        if(nested.first>=loop.first && nested.last<=loop.last)this.openLoops.add(nested.id);
+      }
+      this.foldFrontier=-1;
+      this.onSelect(loop.endFrame);
+    });
+    shell.append(head,button);
+    this.columns[loop.last].shell.after(shell);
+    item={shell,button,loop,order:loop.last};
+    this.summaryNodes.set(loop.id,item);
+    return item;
+  }
+  layout() {
+    this.visible=[]; this.visiblePosition.clear();
+    const covering=new Map();
+    for(const loop of this.activeLoops()) {
+      if(this.frontier<loop.endFrame || covering.has(loop.hiddenFrom) || covering.has(loop.last))continue;
+      for(let order=loop.hiddenFrom;order<=loop.last;order++)covering.set(order,loop);
+    }
+    const used=new Set();
+    for(const col of this.columns) {
+      const loop=covering.get(col.order);
+      col.shell.hidden=Boolean(loop);
+      if(!loop) {
+        this.visiblePosition.set(col.order,this.visible.length);
+        this.visible.push(col);
+      } else {
+        this.visiblePosition.set(col.order,this.visible.length);
+        if(col.order===loop.last) {
+          const item=this.summaryNode(loop);
+          item.shell.hidden=false;
+          used.add(loop.id);
+          this.visible.push(item);
+        }
+      }
+    }
+    for(const [id,item] of this.summaryNodes)if(!used.has(id))item.shell.hidden=true;
+    this.foldFrontier=this.frontier;
   }
   mount(col) {
     const f=this.frames[col.start];
@@ -212,11 +288,12 @@ export class ExecutionTimeline {
       else item.card.removeAttribute("aria-current");
     });
   }
-  show(index,hex) {
+  show(index,hex,forceLayout=false) {
     const before=this.current, oldFront=this.frontier, oldOrder=this.order(before);
     const order=this.order(index), formatChanged=this.hex!==hex;
     this.current=index; this.hex=hex;
     if(index<0){
+      if(forceLayout)this.layout();
       if(formatChanged) for(const col of this.columns){if(col.cards)this.paint(col);}
       else if(this.columns[oldOrder])this.paint(this.columns[oldOrder]);
       this.center(0,false);
@@ -224,7 +301,25 @@ export class ExecutionTimeline {
     }
     this.frontier=Math.max(oldFront,index);
     this.lastViewed.set(order,index);
+    const oldColumns=this.columns.length;
     while(this.columns.length<=order) this.appendColumn(this.columns.length);
+    // An explicit seek within a folded interval restores the requested real stage.
+    let revealed=false;
+    for(const loop of this.activeLoops()) {
+      if(this.frontier>=loop.endFrame && index>=loop.startFrame && index<loop.endFrame) {
+        this.openLoops.add(loop.id);
+        revealed=true;
+      }
+    }
+    const changedLayout=forceLayout || revealed || this.foldFrontier<0 ||
+      oldColumns!==this.columns.length ||
+      this.activeLoops().some(loop=>loop.endFrame>this.foldFrontier && loop.endFrame<=this.frontier);
+    if(changedLayout)this.layout();
+    for(const item of this.summaryNodes.values()) {
+      const active=!item.shell.hidden && item.loop.endFrame===index;
+      if(active)item.button.setAttribute("aria-current","step");
+      else item.button.removeAttribute("aria-current");
+    }
     // Sequential steps touch only the old/new column. Large seeks allocate light shells;
     // offscreen history is populated once, on demand, and never unmounted during replay.
     const affected=new Set([this.columns[oldOrder],this.columns[order]]);
@@ -234,12 +329,13 @@ export class ExecutionTimeline {
       }
     }
     for(const col of affected) if(col) this.paint(col,index===oldFront+1?index:-1);
-    if(order!==oldOrder) {
+    if(order!==oldOrder || changedLayout) {
       if(order>0 && index===oldFront+1 && index===this.starts[order]){
         const link=this.columns[order].shell.querySelector(".pcBridge");
         if(link)arrive(link,link);
       }
-      this.center(order,Math.abs(order-oldOrder)===1);
+      const distance=Math.abs((this.visiblePosition.get(order)??0)-(this.visiblePosition.get(oldOrder)??-1));
+      this.center(order,!revealed && !forceLayout && distance===1);
     }
   }
 }

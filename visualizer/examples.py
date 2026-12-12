@@ -1,7 +1,15 @@
 """Small machine-code listings, passed verbatim to the original .yo loader."""
 from pathlib import Path
 
-TEST = Path(__file__).resolve().parents[1] / "test"
+ROOT = Path(__file__).resolve().parents[1]
+TEST = ROOT / "test"
+CLASSROOM = (
+    ("simple.yo", "四指令加法", "沿 Fetch 到 Write Back 对照 ALU 结果与寄存器写入。"),
+    ("asum.yo", "循环数组求和", "看条件码、向后跳转和逐轮部分和。"),
+    ("asumr.yo", "递归数组求和", "对照返回地址、栈帧和递归调用。"),
+    ("pushquestion.yo", "pushq %rsp", "观察压栈读取的旧 %rsp 值。"),
+    ("poptest.yo", "popq %rsp", "观察同一寄存器在写回阶段的两次写入。"),
+)
 HALT = ("00", "halt")
 NOP = ("10", "nop")
 NAMES = ("rax", "rcx", "rdx", "rbx", "rsp")
@@ -26,14 +34,14 @@ def program(*items):
 
 def catalog():
     records = {}
-    def add(key, label, group, yo, focus=0, family=""):
-        records[key] = dict(id=key, label=label, group=group, yo=yo, focus=str(focus), family=family)
+    def add(key, label, group, yo, focus=0, family="", description=""):
+        records[key] = dict(id=key, label=label, group=group, yo=yo, focus=str(focus), family=family, description=description)
 
     def lesson(key, label, *items, focus=0):
         add(key, label, "实验案例", program(*items), focus)
 
     def official(name):
-        return (TEST / (name + ".yo")).read_text()
+        return (TEST / (name + ".yo")).read_text(encoding="utf-8")
 
     base = imm(256, 4)
     a, b = imm(10, 0), imm(20, 3)
@@ -44,7 +52,11 @@ def catalog():
     call = ("80" + quad(20), "call 0x14")
     ret = ("90", "ret")
     plus = ("6003", "addq %rax, %rbx")
-    lesson("addition", "四指令加法", a, b, plus, HALT)
+    for name, label, description in CLASSROOM:
+        path = ROOT / "visualizer" / "examples" / name if name == "simple.yo" else TEST / name
+        add("addition" if name == "simple.yo" else "official-" + path.stem,
+            label + " · " + name if name == "simple.yo" else name,
+            "课堂演示", path.read_text(encoding="utf-8"), description=description)
     lesson("memory", "同一地址的读与写", base, a, store, load, HALT, focus=20)
     lesson("stack", "入栈与出栈", base, a, push, pop, HALT, focus=20)
     add("pop-rsp", "popq %rsp 的两次写回", "实验案例", official("poptest"), 22)
@@ -57,7 +69,8 @@ def catalog():
     for name, label in [("asum", "循环数组求和 · asum"), ("asumr", "递归数组求和 · asumr")]:
         add("demo-"+name, label, "实验案例", official(name))
     for path in sorted(TEST.glob("*.yo")):
-        add("official-"+path.stem, path.name, "官方程序", path.read_text())
+        if "official-"+path.stem not in records:
+            add("official-"+path.stem, path.name, "课程程序", path.read_text(encoding="utf-8"))
 
     def example(family, name, items, focus=0):
         add("op-"+name, name, "指令示例", program(*items), focus, family)

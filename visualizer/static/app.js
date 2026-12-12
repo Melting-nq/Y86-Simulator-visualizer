@@ -7,14 +7,14 @@ function node(tag,text,cls){
 function pressed(e,on){e.setAttribute("aria-pressed",String(on));}
 const buttons=(selector)=>[...document.querySelectorAll(selector)];
 let programs=[],source={},trace=null,index=-1,mode="program",pane="reg",hex=true,showCode=false;
-let timer=null,serial=0,breakpoint=null,uploaded=null;
+let timer=null,serial=0,breakpoint=null,uploaded=null,activeCapture=null;
 let starts=[],byPC=new Map(),mountedRows=[],lastListingPC=null;
 const labels={program:"程序运行",instruction:"指令演示",demo:"实验案例"};
 const current=()=>trace?.frames[index];
 const fmt=x=>number(x,hex);
 function msg(text=""){$("notice").textContent=text;$("notice").hidden=!text;}
 function playbackLabel(playing){
-  $("play").querySelector("use").setAttribute("href", "/icons.svg#"+(playing ? "pause" : "play"));
+  $("play").querySelector("use").setAttribute("href", "./icons.svg#"+(playing ? "pause" : "play"));
   $("play").querySelector("span").textContent=playing ? "暂停" : "播放";
   pressed($("play"),playing);
 }
@@ -61,10 +61,21 @@ function mountListing(){
     for(const r of mountedRows)if(r.first===undefined && r.start<=address && address<r.end)r.first=byPC.get(pc);
   }
 }
+async function cancelCapture(id) {
+  if (!id) return;
+  await fetch("./api/cancel", {method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({capture:id})});
+}
 async function load(request,uploadName=""){
   const token=++serial;pause();trace=null;index=-1;timeline.reset();msg("正在调用 Python 模拟器…");renderEnabled();
   try{
-    const r=await fetch("/api/trace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
+    const previous=activeCapture;
+    if(previous)await cancelCapture(previous);
+    if(token!==serial)return;
+    activeCapture=Date.now().toString(36)+"-"+token;
+    renderEnabled();
+    const r=await fetch("./api/trace",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...request,capture:activeCapture})});
     const data=await r.json();if(token!==serial)return;
     if(!r.ok)throw Error(data.error||"程序载入失败");
     trace=data;breakpoint=null;$("bp").value="";$("bpInfo").textContent="";
@@ -72,25 +83,33 @@ async function load(request,uploadName=""){
     trace.frames.forEach((f,i)=>{if(f.stage==="fetch"){starts.push(i);if(!byPC.has(f.pc))byPC.set(f.pc,i);}});
     const p=programs.find(p=>p.id===request.id);
     $("title").textContent=uploadName||p?.label||"个人程序";
+    $("programNote").textContent=p?.description||"";
     $("subtitle").textContent=labels[mode]+"　/　Y86Simulator · "+starts.length+" 条动态指令";
     $("seek").max=trace.frames.length-1;
-    index=mode==="program"?0:byPC.get(p?.focus)??0;
+    index=trace.frames.length?(mode==="program"?0:byPC.get(p?.focus)??0):-1;
     timeline.reset(trace.frames,starts);
     initRegisters();
-    mountListing();msg(trace.limited?"已记录前 "+trace.limit+" 条指令，达到演示上限。最后一帧保留真实 STAT。":"");render();
+    mountListing();
+    const status=trace.frames.at(-1)?.state.STAT;
+    const notices={cancelled:"已停止采集，可回放已完成的阶段。",timeout:"采集超时，已保留完成的阶段。",
+      limit:"已达 "+trace.limit+" 条指令上限，已保留完成的阶段。"};
+    msg(notices[trace.stop] || (status===3?"程序因地址越界结束（ADR）。":status===4?"程序因非法指令结束（INS）。":""));
+    render();
   }catch(e){if(token===serial){trace=null;msg(e.message);$("title").textContent="程序未载入";$("subtitle").textContent="";
     for(const id of ["listing","source","signals","locals","otherState","pcValue","pcWas","statTag","flags","addresses","bpInfo","codeHeader","lineNote","presentContext"])$(id).replaceChildren();
     initRegisters();$("emptyTimeline").hidden=false;$("localsPanel").hidden=true;
-    $("stageTitle").textContent="等待载入";$("explain").textContent="请选择教学程序，或检查 .yo 后重新打开。";
+    $("programNote").textContent="";$("stageTitle").textContent="等待载入";$("explain").textContent="请选择教学程序，或检查 .yo 后重新打开。";
     $("kind").textContent="";$("position").textContent="";$("frameNumber").textContent="";renderEnabled();}}
+  finally { if(token===serial){activeCapture=null;renderEnabled();} }
 
 }
 function renderEnabled(){
-  const end=!trace||index===trace.frames.length-1;
+  const end=!trace?.frames.length||index===trace.frames.length-1;
   for(const id of ["next","nextI","run","play"])$(id).disabled=end;
   for(const id of ["prev","prevI"])$(id).disabled=!trace||index<0;
   $("reset").disabled=!trace||(index<0 && timeline.frontier<0);
   $("seek").disabled=!trace;
+  $("cancelTrace").disabled=!activeCapture;
 }
 function inView(container,el){
   const r=el.getBoundingClientRect(),box=container.getBoundingClientRect();
@@ -283,7 +302,7 @@ function nextBreakpoint(end){
 function auto(){
   if(!trace)return;if(timer){pause();return;}
   timer=setInterval(()=>{
-    const next=index+1,f=trace.frames[next];
+    const next=nextBreakpoint(timeline.skippedFrame(index+1)),f=trace.frames[next];
     if(!f){pause();return;}
     if(next===trace.frames.length-1||(f.stage==="fetch"&&f.pc===breakpoint))pause();
     go(next);
@@ -302,12 +321,14 @@ $("upload").onchange=async e=>{
   const o=node("option",file.name);o.value="uploaded";$("program").append(o);$("program").value=o.value;
   uploaded={yo,name:file.name};await load({yo},file.name);
 };
-$("next").onclick=()=>move(index+1);$("prev").onclick=()=>move(index-1);
+$("next").onclick=()=>{if(trace)move(nextBreakpoint(timeline.skippedFrame(index+1)));};$("prev").onclick=()=>move(index-1);
 $("nextI").onclick=()=>{
   const order=current()?.instruction??0;
-  move(order<starts.length?timeline.remembered(order):trace.frames.length-1);
+  move(nextBreakpoint(timeline.skippedFrame(order<starts.length?timeline.remembered(order):trace.frames.length-1)));
 };
 $("prevI").onclick=()=>{const n=current()?.instruction??1;move(n>1?timeline.remembered(n-2):-1);};
+$("loopMode").onchange=()=>{pause();timeline.setSmart($("loopMode").value==="smart");};
+$("cancelTrace").onclick=()=>{const capture=activeCapture;cancelCapture(capture).catch(()=>msg("停止请求未送达，请检查本地服务。"));};
 $("reset").onclick=()=>{timeline.reset(trace.frames,starts);move(-1);};$("play").onclick=auto;
 $("run").onclick=()=>move(nextBreakpoint(trace.frames.length-1));
 $("speed").onchange=()=>{if(timer){pause();auto();}};
@@ -329,11 +350,16 @@ $("present").onclick=presentation;
 document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement){document.body.classList.remove("present");pressed($("present"),false);$("present").querySelector("span").textContent="投屏";}});
 document.addEventListener("keydown",e=>{
   if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches("input,select,textarea,button")||!trace)return;
-  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();move(index+(e.key==="ArrowRight"?1:-1));}
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();$(e.key==="ArrowRight"?"next":"prev").click();}
   if(e.code==="Space"){e.preventDefault();auto();}
 });
 try{
-  const response=await fetch("/api/catalog");
+  const response=await fetch("./api/catalog");
   if(!response.ok)throw Error("读取案例目录失败");
   const data=await response.json();programs=data.programs;source=data.source;await setMode("program");
 }catch(e){msg(e.message+"。请确认本地 Python 服务正在运行，再刷新页面。");}
+
+// The reserved page padding follows transport wrapping on window resize.
+new ResizeObserver(([entry])=>{
+  document.body.style.setProperty("--transport-space", Math.ceil(entry.target.getBoundingClientRect().height+24)+"px");
+}).observe(document.querySelector(".transport"));

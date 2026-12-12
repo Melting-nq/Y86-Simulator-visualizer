@@ -1,0 +1,7 @@
+{
+  "name": "y86-datapath-laboratory",
+  "productName": "Y86-64 数据通路实验室",
+  "version": "3.0.0",
+  "private": true,
+  "main": "main.cjs"
+}

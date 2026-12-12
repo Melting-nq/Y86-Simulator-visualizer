@@ -4,32 +4,32 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Y86-64 · 数据通路实验室</title>
-  <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><span class="brandmark"><svg class="icon" aria-hidden="true"><use href="/icons.svg#chip"></use></svg></span><strong>Y86-64</strong><span class="brandname">数据通路实验室</span></div>
+  <div class="brand"><span class="brandmark"><svg class="icon" aria-hidden="true"><use href="./icons.svg#chip"></use></svg></span><strong>Y86-64</strong><span class="brandname">数据通路实验室</span></div>
   <span id="presentContext"></span>
   <nav aria-label="教学模式">
-    <button data-mode="program"><svg class="icon" aria-hidden="true"><use href="/icons.svg#program"></use></svg>程序运行</button>
-    <button data-mode="instruction"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg>指令演示</button>
-    <button data-mode="demo"><svg class="icon" aria-hidden="true"><use href="/icons.svg#layers"></use></svg>实验案例</button>
+    <button data-mode="program"><svg class="icon" aria-hidden="true"><use href="./icons.svg#program"></use></svg>程序运行</button>
+    <button data-mode="instruction"><svg class="icon" aria-hidden="true"><use href="./icons.svg#route"></use></svg>指令演示</button>
+    <button data-mode="demo"><svg class="icon" aria-hidden="true"><use href="./icons.svg#layers"></use></svg>实验案例</button>
   </nav>
-  <button id="present" class="quiet" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#screen"></use></svg><span>投屏</span></button>
+  <button id="present" class="quiet" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#screen"></use></svg><span>投屏</span></button>
 </header>
 <main>
   <section class="selection">
-    <div><p id="subtitle">Y86Simulator</p><h1 id="title">四指令加法</h1></div>
+    <div><p id="subtitle">Y86Simulator</p><h1 id="title">四指令加法</h1><p id="programNote"></p></div>
     <div class="picker">
       <label id="familyLabel" hidden>指令类别 <select id="family"></select></label>
       <label id="programLabel">选择程序 <select id="program"></select></label>
-      <label id="uploadLabel" class="file"><svg class="icon" aria-hidden="true"><use href="/icons.svg#open"></use></svg>打开 .yo<input type="file" id="upload" accept=".yo,text/plain"></label>
+      <label id="uploadLabel" class="file"><svg class="icon" aria-hidden="true"><use href="./icons.svg#open"></use></svg>打开 .yo<input type="file" id="upload" accept=".yo,text/plain"></label>
     </div>
   </section>
   <div role="status" id="notice" hidden></div>
   <div class="workspace">
     <aside class="panel listing">
-      <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="/icons.svg#list"></use></svg>程序清单</h2><code>.yo</code></div>
+      <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="./icons.svg#list"></use></svg>程序清单</h2><code>.yo</code></div>
       <div class="listintro"><span>地址</span><span>汇编 / 机器码</span></div>
       <div id="listing" tabindex="0" aria-label="程序清单"></div>
       <details id="history"><summary>执行地址轨迹</summary><div id="addresses"></div></details>
@@ -37,7 +37,8 @@
     </aside>
     <section class="panel center">
       <div class="panelhead"><div><h2 id="centerTitle">指令执行时间轴</h2><h3 id="stageTitle"></h3></div>
-        <div class="switch"><button id="graphTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg>时间轴</button><button id="codeTab"><svg class="icon" aria-hidden="true"><use href="/icons.svg#code"></use></svg>源码</button></div>
+        <div class="viewOptions"><select id="loopMode" aria-label="循环显示方式"><option value="smart">智能折叠</option><option value="full">完整展开</option></select>
+        <div class="switch"><button id="graphTab"><svg class="icon" aria-hidden="true"><use href="./icons.svg#route"></use></svg>时间轴</button><button id="codeTab"><svg class="icon" aria-hidden="true"><use href="./icons.svg#code"></use></svg>源码</button></div></div>
       </div>
       <div id="graph">
         <div class="historyPort" id="historyPort" tabindex="0" aria-label="动态指令历史，横滑或使用左右方向键切换指令">
@@ -51,7 +52,7 @@
       </div>
     </section>
     <aside class="panel inspector">
-      <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="/icons.svg#register"></use></svg>机器状态</h2><button id="base" title="切换数值显示进制"></button></div>
+      <div class="panelhead"><h2><svg class="icon" aria-hidden="true"><use href="./icons.svg#register"></use></svg>机器状态</h2><button id="base" title="切换数值显示进制"></button></div>
       <div id="status">
         <div class="statusline"><div><small class="pcLabel">程序计数器 PC</small><div id="pcValue" class="pcValue"></div><span id="pcWas" class="was" hidden></span></div><span id="statTag" class="tag"></span></div>
         <div id="flags" class="flags"></div>
@@ -61,18 +62,19 @@
     </aside>
   </div>
   <section class="transport" aria-label="播放控制">
-    <div class="timeline"><div><span id="position"></span><code id="frameNumber"></code></div><input type="range" aria-label="历史快照位置" id="seek" min="-1" max="-1" value="-1"></div>
+    <div class="timeline"><div><span id="position"></span><code id="frameNumber"></code></div><input type="range" disabled aria-label="历史快照位置" id="seek" min="-1" max="-1" value="-1"></div>
     <div class="buttons stepping">
-      <button id="prevI" class="quiet" ><svg class="icon" aria-hidden="true"><use href="/icons.svg#prev-instruction"></use></svg><span>上一条</span></button>
-      <button id="prev" class="quiet" ><svg class="icon" aria-hidden="true"><use href="/icons.svg#back"></use></svg><span>上一阶段</span></button>
-      <button id="next" class="primary">下一阶段 <svg class="icon" aria-hidden="true"><use href="/icons.svg#next"></use></svg></button>
-      <button id="nextI" class="quiet" ><svg class="icon" aria-hidden="true"><use href="/icons.svg#next-instruction"></use></svg><span>下一条</span></button>
+      <button id="prevI" class="quiet" ><svg class="icon" aria-hidden="true"><use href="./icons.svg#prev-instruction"></use></svg><span>上一条</span></button>
+      <button id="prev" class="quiet" ><svg class="icon" aria-hidden="true"><use href="./icons.svg#back"></use></svg><span>上一阶段</span></button>
+      <button id="next" class="primary">下一阶段 <svg class="icon" aria-hidden="true"><use href="./icons.svg#next"></use></svg></button>
+      <button id="nextI" class="quiet" ><svg class="icon" aria-hidden="true"><use href="./icons.svg#next-instruction"></use></svg><span>下一条</span></button>
     </div>
     <div class="buttons playback">
-      <button id="play" class="quiet" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#play"></use></svg><span>播放</span></button>
+      <button id="cancelTrace" class="quiet" disabled>停止采集</button>
+      <button id="play" class="quiet" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="./icons.svg#play"></use></svg><span>播放</span></button>
       <select aria-label="播放速度" id="speed"><option value="1400">0.5×</option><option selected value="700">1×</option><option value="350">2×</option><option value="175">4×</option></select>
-      <button id="run" class="quiet" ><svg class="icon" aria-hidden="true"><use href="/icons.svg#run"></use></svg><span>运行到底</span></button>
-      <button id="reset" class="quiet iconOnly" title="重置到装载后的状态" aria-label="重置"><svg class="icon" aria-hidden="true"><use href="/icons.svg#reset"></use></svg></button>
+      <button id="run" class="quiet" ><svg class="icon" aria-hidden="true"><use href="./icons.svg#run"></use></svg><span>运行到底</span></button>
+      <button id="reset" class="quiet iconOnly" title="重置到装载后的状态" aria-label="重置"><svg class="icon" aria-hidden="true"><use href="./icons.svg#reset"></use></svg></button>
     </div>
   </section>
 </main></body></html>

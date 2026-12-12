@@ -1,0 +1,30 @@
+name: Build desktop candidates
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: mac-arm64
+          - runner: windows-2025
+            target: win-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B desktop/build.py ${{ matrix.target }} --cache build-cache --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Y86-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error

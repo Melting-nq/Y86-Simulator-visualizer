@@ -1,6 +1,7 @@
 """Observe a single execution of the baseline simulator. All calls originate in cpu.run()."""
 import contextlib
 import inspect
+import time
 import io
 import struct
 import sys
@@ -40,14 +41,16 @@ def listing(program):
     return rows
 
 
-class RecordingLimit(Exception):
-    """Raised only at the start of the next instruction, before its fetch body."""
+class RecordingStop(Exception):
+    """Stop at an instruction boundary while keeping completed snapshots."""
 
 
 class Recorder:
-    def __init__(self, cpu, limit):
+    def __init__(self, cpu, limit, cancelled, deadline):
         self.cpu = cpu
         self.limit = limit
+        self.cancelled = cancelled
+        self.deadline = deadline
         self.frames = []
         self.memory = []
         self.active = None
@@ -78,8 +81,12 @@ class Recorder:
         if name not in STAGES:
             return self.helper_event if self.active else None
         if name == "fetch":
+            if self.cancelled and self.cancelled():
+                raise RecordingStop("cancelled")
+            if self.deadline and time.monotonic() >= self.deadline:
+                raise RecordingStop("timeout")
             if self.count == self.limit:
-                raise RecordingLimit()
+                raise RecordingStop("limit")
             self.pc = self.cpu.PC
             self.count += 1
         self.active = {"stage": name, "pc": str(self.pc), "instruction": self.count,
@@ -128,22 +135,22 @@ class Recorder:
         return self.stage_event
 
 
-def collect(program, limit=LIMIT):
+def collect(program, limit=LIMIT, *, cancelled=None, deadline=None):
     if not 1 <= limit <= LIMIT:
         raise ValueError("无效的指令记录上限")
     cpu = Y86Simulator()
     cpu.load_program(io.StringIO(program))
-    rec = Recorder(cpu, limit)
+    rec = Recorder(cpu, limit, cancelled, deadline)
     initial = rec.snapshot()
     previous = sys.gettrace()
-    limited = False
+    stop = None
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             sys.settrace(rec.trace_calls)
             cpu.run()
-    except RecordingLimit:
-        limited = True
+    except RecordingStop as exc:
+        stop = str(exc)
     finally:
         sys.settrace(previous)
     return {"initial": initial, "frames": rec.frames, "memory": rec.memory,
-            "listing": listing(program), "limited": limited, "limit": limit}
+            "listing": listing(program), "limited": stop == "limit", "limit": limit, "stop": stop}

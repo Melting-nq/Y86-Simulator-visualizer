@@ -1,44 +1,75 @@
-# Y86-64 Simulator Visualizer
+# Y86-64 数据通路实验室
 
-Observe how a Y86-64 instruction moves through six Python methods. A local Python server records real stage calls, register writes and memory accesses. The browser replays those snapshots and shows the matching Python source.
+打开一份 `.yo` 程序，观察每条指令怎样经过 Fetch、Decode、Execute、Memory、Write Back 和 Update PC。Python 模拟器执行机器码，界面记录并回放每个阶段的真实状态。
 
-**Edition:** v2.0 · Instruction execution timeline. Replaced the fixed diagram with a column for each dynamic instruction. Added history snapping, stage restoration and a register list driven by observed accesses. Removed the quiz and retained source inspection.
+- [下载与快速开始](#下载与快速开始)
+- [核心功能](#核心功能)
+- [界面与操作](#界面与操作)
+- [五个课堂案例](#五个课堂案例)
+- [设计思路与开发历程](#设计思路与开发历程)
+- [版本记录](#版本记录)
+- [课程授权与开源](#课程授权与开源)
 
-## Requirements
+## 下载与快速开始
 
-Use Python 3.9 or later and a modern browser with JavaScript modules and BigInt. The visualizer uses the standard library and bundled HTML, CSS, JavaScript and SVG. It runs offline once its local inputs are available.
+项目发布的文件和该版本的平台验收状态见 [GitHub Releases](https://github.com/Melting-nq/Y86-Simulator-visualizer/releases)。
 
-This repository distributes the visualizer separately from the CPU implementation and course fixtures. Supply your own authorized, compatible files privately. The collector is built for the original six method names, Python line layout, register model and trace format. A generic Y86 interpreter is insufficient.
-
-| Path relative to the project root | Required contents |
+| 系统 | 操作 |
 | --- | --- |
-| `cpu.py` | A working, source-compatible `Y86Simulator` |
-| `test/` | The sample catalog requires `poptest.yo`, `pushquestion.yo`, `asum.yo` and `asumr.yo` at startup. Other listings from the same suite populate the remaining program choices. |
+| macOS Apple Silicon | 解压对应的 macOS ZIP，打开 `Y86 Lab.app`。发行签名与公证状态见下载页 |
+| Windows x64 | 完整解压 Windows 便携 ZIP，双击 `Y86Lab.exe`。Windows 实机运行状态见下载页 |
 
-The starter skeleton alone does not execute the examples. The server reads the catalog when it starts, including when you intend to upload a different program. Keep course materials, grading data and completed implementations outside the public Git history.
+桌面包内置运行时和界面，支持离线使用。已有 v2.0 的离线体验版也可直接打开，用于回放内置示例。运行源码、构建和复测步骤见 [开发与构建](docs/BUILD.md)。
 
-## Start and explore
+## 核心功能
 
-After the prerequisites are present in your local checkout, run the original command from the project root:
+1. **运行自己的 Y86-64 程序**。选择 128 KiB 以内的 `.yo` 机器码文件，由原 Python 模拟器加载并执行。非法指令、地址错误和执行上限都有明确提示。
+2. **逐阶段观察真值**。卡片显示六阶段输入、结果和关键路径。寄存器、内存、栈、条件码和暂存字段随查看的阶段同步更新。
+3. **查看循环与历史**。智能模式保留第一轮、汇总后续重复轮次。点击摘要或切换完整展开，即可检查被折叠的每次执行。
+4. **用同一套界面练习和汇报**。内置课堂例子和指令例子，提供断点、按阶段与按指令导航、自动播放、调速、历史快照和投屏。
 
-~~~sh
-python3 -B visualizer/server.py
-~~~
+## 界面与操作
 
-Open the address printed in the terminal. To use a different port, append `--port` and a port number. Stop this server with Ctrl-C.
+| 区域 | 怎样使用 |
+| --- | --- |
+| 顶部 | 「程序运行」选择课堂文件或打开自己的 `.yo`。「指令演示」按指令族分类。「实验案例」按知识点分类 |
+| 左侧 | 程序清单显示地址、机器码和汇编注释。蓝色行是当前查看的指令，小点表示该地址已经取指。地址断点支持十六进制 |
+| 中间 | 每列是一次动态执行。垂直箭头连接阶段，跨列折线连接下一条指令。深蓝表示当前阶段，浅蓝表示已完成，灰色虚线表示本次无操作或未调用 |
+| 时间轴与源码 | 触控板横滑后吸附到最近列，点击卡片回看状态。点循环摘要展开历史轮次。「源码」高亮原 Python 执行位置 |
+| 右侧 | 查看 PC、状态码和条件码，切换寄存器、内存、栈与暂存页。可切换 HEX / DEC |
+| 底部 | 上一条和下一条切换指令，上一阶段和下一阶段切换快照。拖进度条直接定位。右侧可停止采集、播放、调速、运行到底或重置 |
 
-1. Open the four-instruction addition example. Step through Fetch, Decode, Execute, Memory, Write Back and Update PC.
-2. Switch the inspector to decimal. At the add instruction, compare the ALU output with the destination register before and after write-back.
-3. Select the source view to see executed lines. Use the playback bar to step back, pause or replay.
-4. Each timeline column represents a dynamic instruction. Scroll horizontally to review a loop iteration, or click a visited stage to restore its recorded state.
+智能折叠保留原始快照。带调用、未观察到退出或轮次路径不一致的片段可能保持展开。后台最多采集 512 条动态指令或 3 秒，停止采集会保留已经完成的阶段。
 
-| Stage selected in the addition example | ALU result | Destination register |
-| --- | ---: | ---: |
-| Execute | 30 | 20 |
-| Write Back | 30 | 30 |
+## 五个课堂案例
 
-See [CHANGELOG.md](CHANGELOG.md) for the version history.
+| 文件 | 观察重点 |
+| --- | --- |
+| `simple.yo` | 加法的 `valE` 先产生，寄存器到 Write Back 才改变 |
+| `asum.yo` | 计数、部分和与条件跳转，观察 4 轮循环的第一轮和摘要 |
+| `asumr.yo` | 递归调用、返回地址与栈帧恢复 |
+| `pushquestion.yo` | `pushq %rsp` 写进内存的是旧栈指针 |
+| `poptest.yo` | `popq %rsp` 同一阶段的两次写回 |
 
-## License
+## 设计思路与开发历程
 
-The visualizer is distributed under the [MIT License](LICENSE). Separately supplied CPU implementations and course materials are outside the scope of this license.
+刚开始学习计算机系统基础时，我觉得任务很重，知识也很抽象。面对 CPU 的六个阶段、寄存器和机器码，我经常能在代码里找到单步的答案，却很难把一条指令从取指到写回的变化连起来。
+
+随着实验逐步完成，我开始看懂指令怎样改变 CPU 的状态。准备期末汇报时，我想把自己反复追踪的过程做成一个可以操作的界面。从固定数据通路到指令时间轴，我逐渐体会到亲手实现一个系统、再弄清它如何运行的成就感。
+
+汇报之后，我想把这个工具公开给以后的同学。遇到抽象概念时，他们可以先运行一条指令，停在看不懂的地方，再回到代码里对照。
+
+## 版本记录
+
+| 版本 | 主要变化 |
+| --- | --- |
+| v1.0 | 绿色固定数据通路 |
+| v1.1 | 克莱因蓝固定数据通路 |
+| v2.0 | 动态执行时间轴和历史回看 |
+| v3.0 | 双平台桌面封装、完整本地执行、循环折叠和固定播放栏 |
+
+详见 [CHANGELOG](CHANGELOG.md)。
+
+## 课程授权与开源
+
+自主开发的部分采用 [MIT 许可证](LICENSE)。授权公开的课程 CPU 和 `.yo` 示例见 [课程授权说明](COURSE-NOTICE.md)。
